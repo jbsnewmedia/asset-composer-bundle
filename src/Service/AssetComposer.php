@@ -102,13 +102,7 @@ class AssetComposer
             throw new BadRequestHttpException('Asset file not found');
         }
 
-        $realVendorFilePath = realpath($vendorFile);
-        $realVendorDir = realpath($vendorDir);
-        if (
-            false === $realVendorFilePath
-            || false === $realVendorDir
-            || !str_starts_with($realVendorFilePath, $realVendorDir)
-        ) {
+        if (!$this->isFileInsideDirectory($vendorFile, $vendorDir)) {
             throw new BadRequestHttpException('Vendor directory traversal detected');
         }
 
@@ -274,36 +268,32 @@ class AssetComposer
         $assetPath = implode('/', array_slice($assetParts, 2));
 
         if ('app' === $namespace && 'assets' === $package) {
-            $vendorFile = rtrim($this->projectDir, '/').'/assets/'.$assetPath;
+            $baseDir = rtrim($this->projectDir, '/').'/assets/';
+            $vendorFile = $baseDir.$assetPath;
         } else {
+            $baseDir = '';
             $vendorFile = '';
-            $found = false;
 
             foreach ($this->paths as $path) {
                 $candidateFile = rtrim($this->projectDir, '/').$path.$asset;
                 if (is_file($candidateFile)) {
+                    $baseDir = rtrim($this->projectDir, '/').$path.$namespace.'/'.$package.'/';
                     $vendorFile = $candidateFile;
-                    $found = true;
                     break;
                 }
             }
 
-            if (!$found) {
+            if ('' === $vendorFile) {
                 throw new BadRequestHttpException('Asset not found: '.$asset);
-            }
-
-            $realVendorFilePath = realpath($vendorFile);
-
-            if (
-                false === $realVendorFilePath
-                || !str_starts_with(str_replace(DIRECTORY_SEPARATOR, '/', $vendorFile), rtrim((string) preg_replace('#/+#', '/', $this->projectDir), '/').'/')
-            ) {
-                throw new BadRequestHttpException('Security violation: attempted directory traversal');
             }
         }
 
         if (!is_file($vendorFile)) {
             throw new BadRequestHttpException('Asset file not found: '.str_replace(rtrim($this->projectDir, '/').'/', '', $vendorFile));
+        }
+
+        if (!$this->isFileInsideDirectory($vendorFile, $baseDir)) {
+            throw new BadRequestHttpException('Security violation: attempted directory traversal');
         }
 
         $baseUrlPart = $namespace.'/'.$package.'/'.$assetPath;
@@ -320,5 +310,26 @@ class AssetComposer
         $fileMTime = (int) filemtime($vendorFile);
 
         return $baseUrl.'?v='.md5($baseUrlPart.'#'.$this->appSecret.'#'.(string) $fileMTime);
+    }
+
+    /**
+     * Resolves symlinks on both sides and checks that the file lies inside the
+     * directory. A package directory that is itself a symlink (Composer path
+     * repository with "symlink": true) is allowed, a single file that links
+     * out of its package or assets directory is not.
+     */
+    private function isFileInsideDirectory(string $file, string $directory): bool
+    {
+        $realFile = realpath($file);
+        $realDirectory = realpath($directory);
+
+        if (false === $realFile || false === $realDirectory) {
+            return false;
+        }
+
+        return str_starts_with(
+            str_replace(DIRECTORY_SEPARATOR, '/', $realFile),
+            rtrim(str_replace(DIRECTORY_SEPARATOR, '/', $realDirectory), '/').'/'
+        );
     }
 }

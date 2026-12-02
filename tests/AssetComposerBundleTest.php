@@ -38,7 +38,6 @@ class AssetComposerBundleTest extends TestCase
         $bundle = new AssetComposerBundle();
 
         $ref = new \ReflectionProperty($bundle, 'extension');
-        $ref->setAccessible(true);
         $ref->setValue($bundle, false);
 
         $this->assertNull($bundle->getContainerExtension());
