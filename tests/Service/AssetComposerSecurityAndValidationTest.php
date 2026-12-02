@@ -103,6 +103,59 @@ final class AssetComposerSecurityAndValidationTest extends TestCase
     }
 
     #[Test]
+    public function symlinkedPackageDirectoryIsSupported(): void
+    {
+        $outsideDir = sys_get_temp_dir().'/asset-composer-pkg-'.uniqid();
+        $this->fs->mkdir($outsideDir);
+        file_put_contents($outsideDir.'/file.css', 'body{}');
+
+        $this->fs->remove($this->projectDir.'/vendor/test/package');
+        $this->assertTrue(@symlink($outsideDir, $this->projectDir.'/vendor/test/package'), 'Symlink konnte nicht erstellt werden');
+
+        try {
+            $service = $this->createService('dev');
+
+            $result = $service->getAssetFileName('test/package/file.css');
+            $this->assertStringContainsString('?v=', $result);
+
+            $v = md5('test/package/file.css#secret#'.filemtime($outsideDir.'/file.css'));
+            $response = $service->getAssetFile('test', 'package', 'file.css', $v);
+            $this->assertSame('body{}', $response->getContent());
+        } finally {
+            $this->fs->remove($outsideDir);
+        }
+    }
+
+    #[Test]
+    public function getAssetFileRejectsSymlinkIntoSiblingWithSamePrefix(): void
+    {
+        $siblingDir = $this->projectDir.'/vendor/test/package-evil';
+        $this->fs->mkdir($siblingDir);
+        file_put_contents($siblingDir.'/file.css', 'body{}');
+        $this->assertTrue(@symlink($siblingDir.'/file.css', $this->projectDir.'/vendor/test/package/file.css'));
+
+        $v = md5('test/package/file.css#secret#'.filemtime($siblingDir.'/file.css'));
+
+        $this->expectException(BadRequestHttpException::class);
+        $this->expectExceptionMessage('Vendor directory traversal detected');
+
+        $this->createService('dev')->getAssetFile('test', 'package', 'file.css', $v);
+    }
+
+    #[Test]
+    public function isFileInsideDirectoryRejectsUnresolvablePaths(): void
+    {
+        $service = $this->createService('dev');
+        $method = new \ReflectionMethod($service, 'isFileInsideDirectory');
+
+        file_put_contents($this->projectDir.'/vendor/test/package/file.css', 'body{}');
+
+        $this->assertFalse($method->invoke($service, $this->projectDir.'/vendor/test/package/missing.css', $this->projectDir.'/vendor/test/package/'));
+        $this->assertFalse($method->invoke($service, $this->projectDir.'/vendor/test/package/file.css', $this->projectDir.'/missing/'));
+        $this->assertTrue($method->invoke($service, $this->projectDir.'/vendor/test/package/file.css', $this->projectDir.'/vendor/test/package/'));
+    }
+
+    #[Test]
     public function getAssetFileThrowsWhenAssetsComposerMissingFilesInDev(): void
     {
         $vendorDir = $this->projectDir.'/vendor/test/package';

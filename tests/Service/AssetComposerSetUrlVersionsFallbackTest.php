@@ -49,7 +49,6 @@ final class AssetComposerSetUrlVersionsFallbackTest extends TestCase
 
         $ref = new \ReflectionClass(AssetComposer::class);
         $method = $ref->getMethod('setUrlVersions');
-        $method->setAccessible(true);
 
         $content = file_get_contents($cssPath) ?: '';
 
